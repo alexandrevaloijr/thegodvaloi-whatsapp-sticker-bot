@@ -1,0 +1,23 @@
+{
+  "name": "thegodvaloi-whatsapp-sticker-bot",
+  "version": "1.0.0",
+  "description": "WhatsApp sticker bot with an authenticated local admin dashboard",
+  "author": "TheGodValoi",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pino": "^9.6.0",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "allowScripts": {
+    "protobufjs@7.6.6": true,
+    "@whiskeysockets/baileys@7.0.0": true
+  }
+}

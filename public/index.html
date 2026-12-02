@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TheGodValoi — Dashboard</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #17212b; background: #f3f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #103c35; color: white; padding: 1.5rem max(1.25rem, calc((100% - 1180px)/2)); }
+    header h1 { margin: 0 0 .35rem; font-size: 1.45rem; }
+    header p { margin: 0; color: #d3e6e1; }
+    main { max-width: 1180px; margin: 1.5rem auto; padding: 0 1.25rem 3rem; }
+    .topline { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+    .topline h2 { margin: 0; font-size: 1.15rem; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: .85rem; margin: 1rem 0 1.5rem; }
+    .card, .table-wrap { background: white; border: 1px solid #dfe7e9; border-radius: 12px; box-shadow: 0 2px 6px #19313b0a; }
+    .card { padding: 1rem; }
+    .card span { display: block; color: #5d6c73; font-size: .85rem; }
+    .card strong { display: block; margin-top: .35rem; font-size: 1.45rem; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 900px; }
+    th, td { padding: .8rem .75rem; border-bottom: 1px solid #e8edef; text-align: left; vertical-align: middle; font-size: .88rem; }
+    th { color: #516169; font-size: .78rem; text-transform: uppercase; letter-spacing: .035em; }
+    tr:last-child td { border-bottom: 0; }
+    .status { display: inline-block; padding: .25rem .55rem; background: #e8f4ed; border-radius: 99px; white-space: nowrap; }
+    .status.warn { color: #805c0a; background: #fff3d4; }
+    .status.bad { color: #9c2c2c; background: #fde9e8; }
+    button { border: 0; border-radius: 7px; padding: .5rem .7rem; background: #176d5e; color: white; cursor: pointer; font: inherit; font-size: .8rem; white-space: nowrap; }
+    button:hover { filter: brightness(.94); }
+    button.secondary { color: #174e43; background: #e5f1ee; }
+    button.danger { background: #b83434; }
+    input { width: 64px; padding: .45rem; border: 1px solid #cbd6d9; border-radius: 6px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+    .toolbar { display: flex; align-items: center; gap: .5rem; }
+    #notice { min-height: 1.4rem; margin: .75rem 0; color: #174e43; }
+    #notice.error { color: #a52e2e; }
+    .empty { padding: 2rem; color: #617078; text-align: center; }
+    @media (max-width: 600px) { header { padding: 1.25rem; } main { padding-inline: .75rem; } .topline { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>TheGodValoi — Administração</h1>
+    <p>Dashboard local do bot de stickers do WhatsApp</p>
+  </header>
+  <main>
+    <div class="topline">
+      <h2>Visão geral</h2>
+      <div class="toolbar">
+        <button class="secondary" id="refresh">Atualizar</button>
+        <button class="danger" id="reset-all">Resetar Base JSON</button>
+      </div>
+    </div>
+    <div id="notice" role="status"></div>
+    <section class="cards" aria-label="Métricas">
+      <div class="card"><span>WhatsApp</span><strong id="connection">—</strong></div>
+      <div class="card"><span>Usuários</span><strong id="total-users">0</strong></div>
+      <div class="card"><span>Criações hoje</span><strong id="creations-today">0</strong></div>
+      <div class="card"><span>Suspensos</span><strong id="suspended">0</strong></div>
+      <div class="card"><span>Bloqueados</span><strong id="blocked">0</strong></div>
+    </section>
+    <h2>Usuários</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Número</th><th>Nome</th><th>Hoje</th><th>Total</th><th>Último acesso</th><th>Status</th><th>Controles</th></tr></thead>
+        <tbody id="users"></tbody>
+      </table>
+      <div class="empty" id="empty" hidden>Nenhum usuário registrado.</div>
+    </div>
+  </main>
+  <script>
+    const notice = document.querySelector('#notice');
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+    async function api(url, options = {}) {
+      const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json', ...(options.headers || {}) } });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}`);
+      return result;
+    }
+    function showNotice(message, isError = false) {
+      notice.textContent = message;
+      notice.classList.toggle('error', isError);
+    }
+    function statusClass(status) {
+      if (status === 'Bloqueado' || status === 'Suspenso') return 'bad';
+      if (status === 'Limite Atingido') return 'warn';
+      return '';
+    }
+    async function load() {
+      try {
+        const data = await api('/api/state');
+        document.querySelector('#connection').textContent = data.connection;
+        for (const key of ['totalUsers', 'creationsToday', 'suspended', 'blocked']) {
+          document.querySelector(`#${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`).textContent = data.metrics[key];
+        }
+        const body = document.querySelector('#users');
+        document.querySelector('#empty').hidden = data.users.length !== 0;
+        body.innerHTML = data.users.map((user) => `<tr>
+          <td>${escapeHtml(user.phone)}</td><td>${escapeHtml(user.pushName || '—')}</td>
+          <td>${user.dailyCount}/${user.dailyLimit}</td><td>${user.totalCreated}</td>
+          <td>${escapeHtml(new Date(user.lastSeen).toLocaleString('pt-BR'))}</td>
+          <td><span class="status ${statusClass(user.status)}">${escapeHtml(user.status)}</span></td>
+          <td><div class="actions">
+            <button class="secondary" data-action="reset" data-jid="${escapeHtml(user.jid)}">Resetar limite</button>
+            <input type="number" data-suspend-hours min="1" max="8760" value="1" aria-label="Horas de suspensão">
+            <button class="secondary" data-action="suspend" data-jid="${escapeHtml(user.jid)}">Suspender (h)</button>
+            <input type="number" data-limit-increase min="1" max="${Math.max(1, 100 - user.dailyLimit)}" value="1" aria-label="Criações extras por dia" ${user.dailyLimit >= 100 ? 'disabled' : ''}>
+            <button class="secondary" data-action="increase-limit" data-jid="${escapeHtml(user.jid)}" ${user.dailyLimit >= 100 ? 'disabled' : ''}>Aumentar limite (+)</button>
+            <button class="${user.blocked ? 'secondary' : 'danger'}" data-action="block" data-blocked="${!user.blocked}" data-jid="${escapeHtml(user.jid)}">${user.blocked ? 'Desbloquear' : 'Bloquear'}</button>
+          </div></td>
+        </tr>`).join('');
+      } catch (error) { showNotice(error.message, true); }
+    }
+    document.querySelector('#users').addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-action]');
+      if (!button) return;
+      try {
+        const jid = encodeURIComponent(button.dataset.jid);
+        if (button.dataset.action === 'reset') await api(`/api/users/${jid}/reset-limit`, { method: 'POST', body: '{}' });
+        if (button.dataset.action === 'suspend') {
+          const hours = Number(button.parentElement.querySelector('[data-suspend-hours]').value);
+          await api(`/api/users/${jid}/suspend`, { method: 'POST', body: JSON.stringify({ hours }) });
+        }
+        if (button.dataset.action === 'increase-limit') {
+          const amount = Number(button.parentElement.querySelector('[data-limit-increase]').value);
+          await api(`/api/users/${jid}/increase-limit`, { method: 'POST', body: JSON.stringify({ amount }) });
+        }
+        if (button.dataset.action === 'block') {
+          await api(`/api/users/${jid}/block`, { method: 'POST', body: JSON.stringify({ blocked: button.dataset.blocked === 'true' }) });
+        }
+        showNotice('Ação aplicada e notificação enviada no WhatsApp.');
+        await load();
+      } catch (error) { showNotice(error.message, true); }
+    });
+    document.querySelector('#refresh').addEventListener('click', load);
+    document.querySelector('#reset-all').addEventListener('click', async () => {
+      const confirmation = prompt('Isso apagará todos os usuários e contadores. Digite RESETAR para confirmar:');
+      if (confirmation === null) return;
+      if (confirmation !== 'RESETAR') { showNotice('Confirmação incorreta; nada foi alterado.', true); return; }
+      try {
+        await api('/api/database/reset', { method: 'POST', body: JSON.stringify({ confirmation }) });
+        showNotice('Base JSON resetada.');
+        await load();
+      } catch (error) { showNotice(error.message, true); }
+    });
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>
