@@ -66,4 +66,6 @@ O envio de sound stickers depende de campos protobuf não documentados e pode mu
 
 ## Licença
 
-Este repositório ainda não inclui um arquivo `LICENSE`. A publicação pública no GitHub, por si só, não concede permissão para reutilizar ou redistribuir o código.
+Este projeto é licenciado sob Apache-2.0. Consulte [LICENSE](./LICENSE) para os termos completos. A licença permite uso, modificação e distribuição, inclusive comercial, desde que seus termos e avisos aplicáveis sejam preservados.
+
+Copyright 2026 TheGodValoi.
