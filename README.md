@@ -5,9 +5,9 @@ Bot de WhatsApp em Node.js que cria stickers animados a partir de vídeos solici
 ## Funcionalidades
 
 - Criação de stickers animados a partir de vídeos de até 10 segundos.
-- Geração somente quando `!s` acompanha um vídeo ou é enviado em resposta a um vídeo.
+- Geração somente quando `!s` acompanha um vídeo na legenda ou é enviado ao responder a um vídeo já enviado.
 - Envia instruções na primeira mensagem do usuário a cada dia; depois, mensagens sem `sticker` ou um comando reconhecido são ignoradas.
-- Apresenta a subscrição a novos contactos no primeiro atendimento e, a utilizadores sem plano ativo, no máximo uma vez por dia em conversas privadas iniciadas por eles. Não envia publicidade em grupos nem mensagens não solicitadas.
+- Explica como criar stickers no primeiro atendimento diário. A oferta da subscrição só aparece quando o utilizador atingiu o limite diário, em conversa privada e após testar o bot. Não envia publicidade em grupos.
 - Metadados do pacote do sticker exibem o contacto para gerar stickers com áudio.
 - Validação de pagamentos recebidos por SMS via M-Pesa/e-Mola, com resgate por ID e 7 dias de criação ilimitada.
 - Pagamentos acima do preço semanal ativam uma semana e guardam o excedente como saldo para renovações futuras. O saldo aparece no dashboard e é consumido automaticamente quando a subscrição expira.
@@ -51,7 +51,7 @@ Configure o SmsForwarder para enviar `POST http://<IP_TAILSCALE_DO_PC>:3000/webh
 ## Usar o bot
 
 - Envie um vídeo com `!s` na legenda para criar um sticker animado.
-- Ou responda a um vídeo com `!s` para criar o sticker a partir dele.
+- Ou selecione o vídeo já enviado, toque em **Responder** e escreva `!s`.
 - Enviar `!s` sem um vídeo mostra como fazer o pedido. Escrever apenas a palavra `sticker` mostra as instruções; outras mensagens são ignoradas.
 - Em grupos, `!s` na legenda ou numa resposta ao vídeo também faz o pedido; para outros comandos, mencione o bot ou responda a uma mensagem dele.
 - Envie `!r` para consultar o enquadramento atual ou, por exemplo, `!r 9:16` para alterá-lo.

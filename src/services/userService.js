@@ -80,7 +80,6 @@ export class UserService {
       user.aspectRatio = DEFAULT_STICKER_ASPECT_RATIO;
     }
     if (typeof user.subscriptionExpiresAt !== 'string') user.subscriptionExpiresAt = null;
-    if (typeof user.lastSubscriptionPromoDate !== 'string') user.lastSubscriptionPromoDate = null;
     if (!Number.isFinite(user.subscriptionBalanceMzn) || user.subscriptionBalanceMzn < 0) {
       user.subscriptionBalanceMzn = 0;
     } else {
@@ -169,21 +168,6 @@ export class UserService {
       this.#normalizeUser(user);
       this.#renewFromBalance(user);
       return this.#hasActiveSubscription(user);
-    });
-  }
-
-  markSubscriptionPromoSent(jid) {
-    if (!jid || RESERVED_DATABASE_KEYS.has(jid)) throw new TypeError('A user JID is required');
-    return this.#mutate((database) => {
-      const user = database[jid];
-      if (!user || typeof user !== 'object' || Array.isArray(user)) {
-        throw new Error(`Unknown user: ${jid}`);
-      }
-      this.#normalizeUser(user);
-      const today = this.getToday();
-      if (user.lastSubscriptionPromoDate === today) return false;
-      user.lastSubscriptionPromoDate = today;
-      return true;
     });
   }
 

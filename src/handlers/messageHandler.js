@@ -3,14 +3,7 @@ import { DEFAULT_STICKER_ASPECT_RATIO, STICKER_ASPECT_RATIOS } from '../utils/st
 import { extractTransactionId } from '../services/paymentService.js';
 
 const SIGNATURE = '\n\n— *TheGodValoi*';
-const HELP_TEXT = 'Para gerar um sticker, envie um vídeo curto (até 5 segundos) com !s na legenda ou responda a um vídeo com !s.';
-
-function subscriptionPromotionText(isNewContact, planPrice, paymentDetails) {
-  const offer = isNewContact
-    ? `Bem-vindo ao TheGodValoi! Pode criar até 3 stickers grátis por dia. A subscrição custa ${planPrice} MZN e dá 7 dias de stickers sem limite diário.`
-    : `Lembrete: tem 3 criações grátis por dia. Por ${planPrice} MZN, a subscrição dá 7 dias de stickers sem limite diário.`;
-  return `${offer}\n\nPara aderir, transfira para:\nTitular: *${paymentDetails.name}*\ne-Mola: ${paymentDetails.emolaNumber}\nM-Pesa: ${paymentDetails.mpesaNumber}\n\nDepois do pagamento, envie aqui o ID da transação ou o SMS completo para ativar. O saldo não usado fica guardado para renovações futuras.`;
-}
+const HELP_TEXT = 'Para gerar um sticker:\n1. Envie um vídeo curto (até 10 segundos) com !s na legenda; ou\n2. Abra o vídeo que já enviou, toque em Responder e escreva !s.';
 
 export function signedText(text) {
   return `${text}${SIGNATURE}`;
@@ -181,11 +174,20 @@ export function createMessageHandler({
     return buffer;
   }
 
+  function limitReachedText(jid) {
+    const limit = userService.getDailyLimit(jid);
+    const base = `Você atingiu o limite diário de ${limit} criações. O limite é reiniciado à meia-noite (00:00).`;
+    if (!paymentService || !subscriptionPaymentDetails.name) return base;
+    return `${base}\n\nQuer continuar agora? A subscrição semanal custa ${paymentService.minimumPlanAmount} MZN por 7 dias.\nTitular: *${subscriptionPaymentDetails.name}*\ne-Mola: ${subscriptionPaymentDetails.emolaNumber}\nM-Pesa: ${subscriptionPaymentDetails.mpesaNumber}\nDepois do pagamento, envie aqui o ID da transação ou o SMS completo.`;
+  }
+
   async function createSticker(jid, chatJid, content) {
     const access = userService.canCreate(jid);
     if (!access.allowed) {
       if (access.reason === 'limit') {
-        await sendText(chatJid, `Você atingiu o limite diário de ${userService.getDailyLimit(jid)} criações. O limite é reiniciado automaticamente à meia-noite (00:00); para pedir liberação, fale com TheGodValoi.`);
+        await sendText(chatJid, isGroup(chatJid)
+          ? `Você atingiu o limite diário de ${userService.getDailyLimit(jid)} criações. O limite é reiniciado à meia-noite (00:00).`
+          : limitReachedText(jid));
       } else if (access.reason === 'blocked') {
         await sendText(chatJid, 'Sua conta está bloqueada e não pode gerar stickers. Fale com TheGodValoi para solicitar uma revisão.');
       } else if (access.reason === 'suspended') {
@@ -215,7 +217,9 @@ export function createMessageHandler({
     }
     const dailyLimit = userService.getDailyLimit(jid);
     if (recorded.user.dailyCount >= dailyLimit) {
-      await sendText(chatJid, `Você atingiu o limite diário de ${dailyLimit} criações. O limite é reiniciado automaticamente à meia-noite (00:00); para pedir liberação, fale com TheGodValoi.`);
+      await sendText(chatJid, isGroup(chatJid)
+        ? `Você atingiu o limite diário de ${dailyLimit} criações. O limite é reiniciado à meia-noite (00:00).`
+        : limitReachedText(jid));
     }
   }
 
@@ -266,28 +270,10 @@ export function createMessageHandler({
     const ratioCommand = /^!(?:r|ratio)(?:\s|$)/i.test(text);
     const isCommandMessage = stickerCommand || ratioCommand || Boolean(transactionId);
     const shouldSendDailyHelp = firstMessageOfDay && !isCommandMessage;
-    const currentUser = userService.getUser(jid);
-    const shouldSendPromotion = Boolean(
-      !isGroup(chatJid)
-      && paymentService
-      && !userService.hasActiveSubscription(jid)
-      && currentUser?.lastSubscriptionPromoDate !== userService.getToday()
-    );
-    let dailyOnboardingSent = false;
-    if (!isGroup(chatJid) && (shouldSendDailyHelp || shouldSendPromotion)) {
-      const onboarding = [];
-      if (isNewContact && firstMessageOfDay && shouldSendDailyHelp && !shouldSendPromotion) onboarding.push('Bem-vindo(a)!');
-      if (shouldSendDailyHelp) onboarding.push(HELP_TEXT);
-      if (shouldSendPromotion) {
-        onboarding.push(subscriptionPromotionText(
-          isNewContact,
-          paymentService.minimumPlanAmount,
-          subscriptionPaymentDetails
-        ));
-      }
-      await sendText(chatJid, onboarding.join('\n\n'), message);
-      dailyOnboardingSent = true;
-      if (shouldSendPromotion) userService.markSubscriptionPromoSent(jid);
+    let onboardingSent = false;
+    if (!isGroup(chatJid) && shouldSendDailyHelp) {
+      await sendText(chatJid, isNewContact ? `Bem-vindo(a)!\n\n${HELP_TEXT}` : HELP_TEXT, message);
+      onboardingSent = true;
     }
 
     if (ratioCommand) {
@@ -311,7 +297,7 @@ export function createMessageHandler({
         return quoted ? { value: getContent(quoted).value, original: quoted } : null;
       })();
       if (!video) {
-        await sendText(chatJid, 'Para criar um sticker, envie !s na legenda de um vídeo ou responda a um vídeo com !s.', message);
+        await sendText(chatJid, 'Para criar um sticker, envie um vídeo curto com !s na legenda ou selecione o vídeo já enviado, toque em Responder e escreva !s.', message);
         return;
       }
       if (Number(video.value.fileLength ?? 0) > maxMediaSizeBytes) {
@@ -337,7 +323,7 @@ export function createMessageHandler({
       if (lastSentAt === undefined || currentTime - lastSentAt >= keywordHelpCooldownMs) {
         keywordHelpCooldowns.set(chatJid, currentTime);
         try {
-          if (!dailyOnboardingSent) await sendText(chatJid, HELP_TEXT, message);
+          if (!onboardingSent) await sendText(chatJid, HELP_TEXT, message);
         } catch (error) {
           if (keywordHelpCooldowns.get(chatJid) === currentTime) keywordHelpCooldowns.delete(chatJid);
           throw error;

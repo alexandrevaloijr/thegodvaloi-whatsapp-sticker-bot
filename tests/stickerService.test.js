@@ -161,9 +161,9 @@ test('falls back to a normal sticker and logs a relay rejection', async () => {
   assert.match(errors[0][0].err.message, /server rejected sound sticker/);
 });
 
-test('falls back when Baileys reports an asynchronous sound sticker rejection', async () => {
-  const errors = [];
-  const logger = { ...quietLogger, error: (...args) => errors.push(args) };
+test('does not send a fallback while a delayed sound sticker may still arrive', async () => {
+  const warnings = [];
+  const logger = { ...quietLogger, warn: (...args) => warnings.push(args) };
   const service = new StickerService({ logger });
   const ev = new EventEmitter();
   const sent = [];
@@ -200,9 +200,10 @@ test('falls back when Baileys reports an asynchronous sound sticker rejection', 
     audioSeconds: 2
   });
 
-  assert.deepEqual(result, { soundAttached: false, fallback: true });
-  assert.equal(sent.length, 1);
-  assert.equal((await readStickerMetadata(sent[0].message.sticker))['sticker-pack-publisher'], 'Para gerar stickers com áudio, contacte +258 85 897 0161');
-  assert.equal(errors.length, 1);
-  assert.match(errors[0][0].err.message, /ACK 479/);
+  assert.equal(result.soundAttached, false);
+  assert.equal(result.fallback, false);
+  assert.equal(result.serverRejected, true);
+  assert.equal(sent.length, 0);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0][1], /may arrive later/);
 });

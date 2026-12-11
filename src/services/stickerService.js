@@ -270,6 +270,8 @@ export class StickerService {
       return { soundAttached: false, fallback: Boolean(audio) };
     }
 
+    let relayAccepted = false;
+    let relayMessageId;
     try {
       if (typeof socket.waUploadToServer !== 'function') {
         throw new Error('Baileys socket does not expose waUploadToServer.');
@@ -313,10 +315,16 @@ export class StickerService {
       const ackWatcher = watchForServerRejection(socket, messageId);
       try {
         await socket.relayMessage(jid, soundStickerMessage, { messageId });
+        relayAccepted = true;
+        relayMessageId = messageId;
         const ack = await ackWatcher.promise;
         if (ack.error) throw ack.error;
         if (ack.timedOut) {
-          throw new Error(`No server ACK for sound sticker ${messageId} before timeout.`);
+          this.logger.warn({
+            jid,
+            messageId
+          }, 'No final ACK was observed for the sound sticker relay; no regular sticker fallback is sent because delivery state is unknown.');
+          return { soundAttached: false, fallback: false, messageId, ackUnconfirmed: true };
         }
         this.logger.info({
           jid,
@@ -328,6 +336,13 @@ export class StickerService {
       }
       return { soundAttached: true, fallback: false, messageId };
     } catch (error) {
+      if (relayAccepted) {
+        this.logger.warn(
+          { jid, err: errorDetails(error), messageId: relayMessageId },
+          'Sound sticker relay returned a later server response; no regular sticker fallback is sent because a sticker may arrive later.'
+        );
+        return { soundAttached: false, fallback: false, messageId: relayMessageId, serverRejected: true };
+      }
       this.logger.error(
         { jid, err: errorDetails(error) },
         'Sound sticker upload or relay failed; attempting a regular sticker fallback.'

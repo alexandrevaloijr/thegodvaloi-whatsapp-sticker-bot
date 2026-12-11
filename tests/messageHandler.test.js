@@ -67,7 +67,7 @@ test('sends instructions on the first message of each local day and uses the alt
   }
 });
 
-test('welcomes new contacts and promotes subscriptions at most once per day in private chats', async () => {
+test('only explains sticker usage to new contacts and does not promote subscriptions proactively', async () => {
   const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'message-handler-subscription-promo-test-'));
   const sentMessages = [];
   let now = new Date(2026, 11, 11, 12);
@@ -103,14 +103,10 @@ test('welcomes new contacts and promotes subscriptions at most once per day in p
   try {
     await handler.handle(message('welcome', newContact, 'Olá'), botJid);
     assert.equal(sentMessages.length, 1);
-    assert.match(sentMessages[0].content.text, /Bem-vindo ao TheGodValoi/);
-    assert.match(sentMessages[0].content.text, /5 MZN/);
-    assert.match(sentMessages[0].content.text, /7 dias/);
+    assert.match(sentMessages[0].content.text, /Bem-vindo/);
     assert.match(sentMessages[0].content.text, /!s/);
-    assert.match(sentMessages[0].content.text, /Alexandre Francisco Valoi Júnior/);
-    assert.match(sentMessages[0].content.text, /e-Mola: 86 060 1329/);
-    assert.match(sentMessages[0].content.text, /M-Pesa: 85 897 0161/);
-    assert.equal(userService.getUser(newContact).lastSubscriptionPromoDate, '2026-12-11');
+    assert.match(sentMessages[0].content.text, /até 10 segundos/);
+    assert.doesNotMatch(sentMessages[0].content.text, /MZN|subscrição|M-Pesa|e-Mola/i);
 
     await handler.handle(message('same-day', newContact, 'Outra mensagem'), botJid);
     assert.equal(sentMessages.length, 1);
@@ -118,9 +114,8 @@ test('welcomes new contacts and promotes subscriptions at most once per day in p
     now = new Date(2026, 11, 12, 12);
     await handler.handle(message('next-day', newContact, 'Bom dia'), botJid);
     assert.equal(sentMessages.length, 2);
-    assert.match(sentMessages[1].content.text, /Lembrete/);
-    assert.match(sentMessages[1].content.text, /e-Mola: 86 060 1329/);
-    assert.doesNotMatch(sentMessages[1].content.text, /Bem-vindo ao TheGodValoi/);
+    assert.match(sentMessages[1].content.text, /até 10 segundos/);
+    assert.doesNotMatch(sentMessages[1].content.text, /MZN|subscrição|M-Pesa|e-Mola/i);
 
     const activeContact = '15550000007@s.whatsapp.net';
     userService.registerUser({ jid: activeContact, phone: '15550000007' });
@@ -185,12 +180,13 @@ test('responds to the sticker keyword and only processes videos requested with !
 
     await handler.handle(message('command-without-video', { conversation: '!s' }), botJid);
     assert.equal(sentMessages.length, 3);
-    assert.match(sentMessages[2].content.text, /responda a um vídeo/);
+    assert.match(sentMessages[2].content.text, /selecione o vídeo já enviado/);
+    assert.match(sentMessages[2].content.text, /escreva !s/);
     assert.equal(processedVideos.length, 0);
 
     await handler.handle(message('legacy-command-without-video', { conversation: '!sticker' }), botJid);
     assert.equal(sentMessages.length, 4);
-    assert.match(sentMessages[3].content.text, /responda a um vídeo/);
+    assert.match(sentMessages[3].content.text, /selecione o vídeo já enviado/);
 
     await handler.handle(message('caption-video', {
       ephemeralMessage: {
@@ -271,6 +267,50 @@ test('quotes sticker help and applies its cooldown per chat in groups', async ()
     }, botJid);
     assert.equal(sentMessages.length, 3);
     assert.equal(sentMessages[2].chatJid, '15550000004@s.whatsapp.net');
+  } finally {
+    await handler.close();
+    await fs.rm(tempDirectory, { recursive: true, force: true });
+  }
+});
+
+test('offers subscription details only after reaching the private-chat daily limit', async () => {
+  const tempDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'message-handler-limit-offer-test-'));
+  const sentMessages = [];
+  const jid = '15550000008@s.whatsapp.net';
+  const userService = new UserService({ databasePath: path.join(tempDirectory, 'database.json') });
+  userService.registerUser({ jid, phone: '15550000008' });
+  for (let count = 0; count < 3; count += 1) userService.recordCreation(jid);
+
+  const handler = createMessageHandler({
+    socket: {
+      async sendMessage(chatJid, content) {
+        sentMessages.push({ chatJid, content });
+        return { key: { id: `reply-${sentMessages.length}` } };
+      }
+    },
+    logger: { info() {}, warn() {}, error() {} },
+    userService,
+    mediaService: {},
+    stickerService: {},
+    paymentService: { minimumPlanAmount: 5 },
+    subscriptionPaymentDetails: {
+      name: 'Alexandre Francisco Valoi Júnior',
+      emolaNumber: '86 060 1329',
+      mpesaNumber: '85 897 0161'
+    }
+  });
+
+  try {
+    await handler.handle({
+      key: { id: 'limit-video', remoteJid: jid, fromMe: false },
+      message: { videoMessage: { caption: '!s', fileLength: 5 } }
+    }, '15557654321@s.whatsapp.net');
+
+    assert.equal(sentMessages.length, 1);
+    assert.match(sentMessages[0].content.text, /atingiu o limite diário/);
+    assert.match(sentMessages[0].content.text, /5 MZN por 7 dias/);
+    assert.match(sentMessages[0].content.text, /86 060 1329/);
+    assert.match(sentMessages[0].content.text, /85 897 0161/);
   } finally {
     await handler.close();
     await fs.rm(tempDirectory, { recursive: true, force: true });
