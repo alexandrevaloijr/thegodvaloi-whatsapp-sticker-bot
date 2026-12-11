@@ -1,17 +1,23 @@
 # TheGodValoi WhatsApp Sticker Bot
 
-Bot de WhatsApp em Node.js que cria stickers animados a partir de vídeos e stickers estáticos a partir de uma imagem e um áudio. O projeto usa Baileys para a ligação ao WhatsApp, FFmpeg para processar mídia e Express para o dashboard administrativo local.
+Bot de WhatsApp em Node.js que cria stickers animados a partir de vídeos solicitados com `!s`. O projeto usa Baileys para a ligação ao WhatsApp, FFmpeg para processar mídia e Express para o dashboard administrativo local.
 
 ## Funcionalidades
 
 - Criação de stickers animados a partir de vídeos de até 10 segundos.
-- Criação de stickers com áudio a partir de uma imagem e um áudio enviados em qualquer ordem.
+- Geração somente quando `!s` acompanha um vídeo ou é enviado em resposta a um vídeo.
+- Envia instruções na primeira mensagem do usuário a cada dia; depois, mensagens sem `sticker` ou um comando reconhecido são ignoradas.
+- Apresenta a subscrição a novos contactos no primeiro atendimento e, a utilizadores sem plano ativo, no máximo uma vez por dia em conversas privadas iniciadas por eles. Não envia publicidade em grupos nem mensagens não solicitadas.
+- Metadados do pacote do sticker exibem o contacto para gerar stickers com áudio.
+- Validação de pagamentos recebidos por SMS via M-Pesa/e-Mola, com resgate por ID e 7 dias de criação ilimitada.
+- Pagamentos acima do preço semanal ativam uma semana e guardam o excedente como saldo para renovações futuras. O saldo aparece no dashboard e é consumido automaticamente quando a subscrição expira.
 - Tentativa de envio como sound sticker em uma única mensagem. O protocolo usado não é documentado pelo WhatsApp; se o upload ou o envio falhar, o bot registra o erro e tenta enviar um sticker normal.
-- Enquadramento configurável por usuário: `!ratio 1:1`, `!ratio 9:16`, `!ratio 16:9`, `!ratio 4:3` ou `!ratio 3:4`. O conteúdo é ampliado e cortado para preencher a área escolhida; o canvas final do sticker continua sendo 512×512.
+- Enquadramento configurável por usuário com `!r 1:1`, `!r 9:16`, `!r 16:9`, `!r 4:3` ou `!r 3:4`. O conteúdo é ampliado e cortado para preencher a área escolhida; o canvas final do sticker continua sendo 512×512.
 - Limite padrão de três criações por usuário por dia, com ajustes individuais no dashboard.
 - Bloqueio e suspensão temporária de usuários, com notificações pelo WhatsApp.
 - Proteção contra flood: outro vídeo enviado enquanto uma solicitação anterior está na fila ou em processamento é recusado; o usuário deve aguardar o sticker anterior.
 - Dashboard administrativo protegido por senha e disponível apenas em `localhost`.
+- Página do dashboard dedicada a subscrições, pagamentos, saldos de renovação e comprovativos em verificação.
 
 ## Requisitos
 
@@ -28,7 +34,7 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Edite `.env` e defina uma senha forte em `DASHBOARD_PASSWORD`. Se FFmpeg e ffprobe não estiverem no `PATH`, informe os caminhos em `FFMPEG_PATH` e `FFPROBE_PATH`. A duração máxima padrão é 10 segundos (`MAX_DURATION_SECONDS`).
+Edite `.env` e defina valores privados e fortes em `DASHBOARD_PASSWORD` e `SMS_WEBHOOK_TOKEN`. Configure também `SUBSCRIPTION_PAYMENT_NAME`, `SUBSCRIPTION_EMOLA_NUMBER` e `SUBSCRIPTION_MPESA_NUMBER`, que são incluídos nas mensagens de apresentação do plano. O plano semanal está configurado inicialmente a 5 MZN em `SUBSCRIPTION_PLAN_PRICE_MZN`. Se FFmpeg e ffprobe não estiverem no `PATH`, informe os caminhos em `FFMPEG_PATH` e `FFPROBE_PATH`. A duração máxima padrão é 10 segundos (`MAX_DURATION_SECONDS`).
 
 ## Iniciar
 
@@ -40,12 +46,17 @@ Na primeira execução, escaneie o QR Code no WhatsApp em **Aparelhos conectados
 
 Abra [http://localhost:3000](http://localhost:3000) e informe a senha definida em `DASHBOARD_PASSWORD`. O dashboard mostra o estado da ligação e os usuários, e permite administrar limites, suspensões e bloqueios.
 
+Configure o SmsForwarder para enviar `POST http://<IP_TAILSCALE_DO_PC>:3000/webhook/sms`, com `x-webhook-token` igual ao `SMS_WEBHOOK_TOKEN` e corpo JSON `{ "sender": "...", "message": "...", "receivedAt": "..." }`. O endpoint processa confirmações recebidas de M-Pesa e e-Mola. O servidor só permite acesso remoto a esse endpoint; o dashboard e as APIs administrativas continuam restritos a pedidos locais. Restrinja também a porta `3000` à rede Tailscale no Firewall do Windows.
+
 ## Usar o bot
 
-- Envie um vídeo para criar um sticker animado.
-- Envie uma imagem e um áudio ou nota de voz para criar um sticker com áudio.
-- Em grupos, mencione o bot ou responda a uma mensagem dele.
-- Envie `!ratio` para consultar o enquadramento atual ou, por exemplo, `!ratio 9:16` para alterá-lo.
+- Envie um vídeo com `!s` na legenda para criar um sticker animado.
+- Ou responda a um vídeo com `!s` para criar o sticker a partir dele.
+- Enviar `!s` sem um vídeo mostra como fazer o pedido. Escrever apenas a palavra `sticker` mostra as instruções; outras mensagens são ignoradas.
+- Em grupos, `!s` na legenda ou numa resposta ao vídeo também faz o pedido; para outros comandos, mencione o bot ou responda a uma mensagem dele.
+- Envie `!r` para consultar o enquadramento atual ou, por exemplo, `!r 9:16` para alterá-lo.
+- Os comandos antigos `!sticker` e `!ratio` continuam aceitos como atalhos compatíveis.
+- Para resgatar um pagamento, envie o ID da transação ou cole o SMS de confirmação. Um pagamento de pelo menos 5 MZN ativa 7 dias de stickers ilimitados; se o SMS ainda não chegou, o bot verifica o comprovativo durante cinco minutos.
 - Se um vídeo estiver sendo processado, aguarde receber o sticker antes de enviar outro.
 
 Todas as respostas textuais do bot incluem a assinatura TheGodValoi. O limite diário reseta à meia-noite, conforme o horário local do computador que executa o bot.
@@ -60,7 +71,7 @@ Os testes usam arquivos temporários; não modificam o banco de dados local.
 
 ## Dados e segurança
 
-O dashboard escuta somente em `127.0.0.1`; não o exponha diretamente à internet. Mantenha privada a senha do dashboard e não compartilhe `auth_info/`, `.env` ou `data/`, que contêm sessão, configuração e dados de usuários. Esses caminhos estão excluídos pelo `.gitignore`.
+O dashboard e as APIs administrativas aceitam apenas conexões locais; somente o webhook de SMS, protegido por `SMS_WEBHOOK_TOKEN`, pode ser acedido remotamente. Restrinja a porta à interface/rede Tailscale e não a exponha à internet pública. Mantenha privadas a senha, o token e não compartilhe `auth_info/`, `.env` ou `data/`, que contêm sessão, configuração, comprovativos e dados de usuários. Esses caminhos estão excluídos pelo `.gitignore`.
 
 O envio de sound stickers depende de campos protobuf não documentados e pode mudar com atualizações do WhatsApp ou Baileys. Se o servidor rejeitar o envio ou ocorrer um erro de upload, o bot pode enviar um sticker sem áudio como fallback.
 

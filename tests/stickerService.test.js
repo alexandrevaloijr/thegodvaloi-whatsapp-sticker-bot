@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import { proto, WAMessageStatus } from '@whiskeysockets/baileys';
+import WebP from 'node-webpmux';
 import { StickerService } from '../src/services/stickerService.js';
 
 const quietLogger = {
@@ -10,6 +11,20 @@ const quietLogger = {
   warn() {},
   error() {}
 };
+
+async function createStickerImage() {
+  const image = await WebP.Image.getEmptyImage();
+  return image.save(null);
+}
+
+async function readStickerMetadata(sticker) {
+  const image = new WebP.Image();
+  await image.load(sticker);
+  assert.ok(image.exif);
+  const offset = image.exif.readUInt32LE(18);
+  const length = image.exif.readUInt32LE(14);
+  return JSON.parse(image.exif.subarray(offset, offset + length).toString('utf8'));
+}
 
 test('sound sticker protobuf round-trips the wrapper and attached audio', () => {
   new StickerService({ logger: quietLogger });
@@ -55,6 +70,7 @@ test('uploads both media parts and relays one sound sticker message', async () =
   const uploads = [];
   const relays = [];
   const sends = [];
+  const sticker = await createStickerImage();
   const socket = {
     ev,
     user: { id: '15551234567:1@s.whatsapp.net' },
@@ -75,7 +91,7 @@ test('uploads both media parts and relays one sound sticker message', async () =
   };
 
   const result = await service.send(socket, '15557654321@s.whatsapp.net', {
-    sticker: Buffer.from('webp-test-data'),
+    sticker,
     audio: Buffer.from('opus-test-data'),
     audioSeconds: 2,
     animated: true
@@ -88,6 +104,26 @@ test('uploads both media parts and relays one sound sticker message', async () =
   assert.equal(relays[0].message.audioStickerMessage.message.stickerMessage.audioMessage.seconds, 2);
   assert.equal(relays[0].message.messageContextInfo.messageSecret.length, 32);
   assert.deepEqual(result, { soundAttached: true, fallback: false, messageId: relays[0].options.messageId });
+});
+
+test('embeds pack name and contact details in regular sticker metadata', async () => {
+  const service = new StickerService({ logger: quietLogger });
+  const sent = [];
+  const socket = {
+    async sendMessage(jid, message) {
+      sent.push({ jid, message });
+    }
+  };
+
+  await service.send(socket, '15557654321@s.whatsapp.net', {
+    sticker: await createStickerImage(),
+    audio: null
+  });
+
+  assert.equal(sent.length, 1);
+  const metadata = await readStickerMetadata(sent[0].message.sticker);
+  assert.equal(metadata['sticker-pack-name'], 'TheGodValoi');
+  assert.equal(metadata['sticker-pack-publisher'], 'Para gerar stickers com áudio, contacte +258 85 897 0161');
 });
 
 test('falls back to a normal sticker and logs a relay rejection', async () => {
@@ -109,7 +145,7 @@ test('falls back to a normal sticker and logs a relay rejection', async () => {
       sent.push({ jid, message });
     }
   };
-  const sticker = Buffer.from('webp-test-data');
+  const sticker = await createStickerImage();
 
   const result = await service.send(socket, '15557654321@s.whatsapp.net', {
     sticker,
@@ -120,7 +156,7 @@ test('falls back to a normal sticker and logs a relay rejection', async () => {
   assert.deepEqual(result, { soundAttached: false, fallback: true });
   assert.deepEqual(uploads.sort(), ['audio', 'sticker']);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].message.sticker, sticker);
+  assert.equal((await readStickerMetadata(sent[0].message.sticker))['sticker-pack-publisher'], 'Para gerar stickers com áudio, contacte +258 85 897 0161');
   assert.equal(errors.length, 1);
   assert.match(errors[0][0].err.message, /server rejected sound sticker/);
 });
@@ -156,7 +192,7 @@ test('falls back when Baileys reports an asynchronous sound sticker rejection', 
       sent.push({ jid, message });
     }
   };
-  const sticker = Buffer.from('webp-test-data');
+  const sticker = await createStickerImage();
 
   const result = await service.send(socket, '15557654321@s.whatsapp.net', {
     sticker,
@@ -166,7 +202,7 @@ test('falls back when Baileys reports an asynchronous sound sticker rejection', 
 
   assert.deepEqual(result, { soundAttached: false, fallback: true });
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].message.sticker, sticker);
+  assert.equal((await readStickerMetadata(sent[0].message.sticker))['sticker-pack-publisher'], 'Para gerar stickers com áudio, contacte +258 85 897 0161');
   assert.equal(errors.length, 1);
   assert.match(errors[0][0].err.message, /ACK 479/);
 });

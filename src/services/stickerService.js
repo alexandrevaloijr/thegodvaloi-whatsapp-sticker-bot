@@ -1,13 +1,36 @@
 import { randomBytes } from 'node:crypto';
 import { generateMessageIDV2, prepareWAMessageMedia, proto, WAMessageStatus } from '@whiskeysockets/baileys';
+import WebP from 'node-webpmux';
 
 const PATCH_MARKER = Symbol.for('thegodvaloi.soundStickerProtoFields');
+const STICKER_PACK_ID = 'com.thegodvaloi.whatsapp-sticker-bot';
+const STICKER_PACK_NAME = 'TheGodValoi';
+const STICKER_PACK_PUBLISHER = 'Para gerar stickers com áudio, contacte +258 85 897 0161';
 const SOUND_STICKER_MESSAGE_FIELD = 134;
 const STICKER_AUDIO_MESSAGE_FIELD = 26;
 const STICKER_CONTEXT_INFO_FIELD = 17;
 const MEDIA_KEY_DOMAIN_INFO_FIELD = 74;
 const SERVER_ACK_TIMEOUT_MS = 5000;
 const SERVER_ACK_GRACE_MS = 3000;
+
+async function addStickerPackMetadata(sticker) {
+  const image = new WebP.Image();
+  await image.load(sticker);
+  const metadata = Buffer.from(JSON.stringify({
+    'sticker-pack-id': STICKER_PACK_ID,
+    'sticker-pack-name': STICKER_PACK_NAME,
+    'sticker-pack-publisher': STICKER_PACK_PUBLISHER,
+    emojis: []
+  }));
+  const exifHeader = Buffer.from([
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x41, 0x57, 0x07, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x16, 0x00, 0x00, 0x00
+  ]);
+  exifHeader.writeUInt32LE(metadata.length, 14);
+  image.exif = Buffer.concat([exifHeader, metadata]);
+  return image.save(null);
+}
 
 function watchForServerRejection(socket, messageId) {
   const eventEmitter = socket.ev;
@@ -238,11 +261,12 @@ export class StickerService {
   }
 
   async send(socket, jid, { sticker, audio, audioSeconds, animated = false }) {
+    const stickerWithMetadata = await addStickerPackMetadata(sticker);
     if (!audio || !this.soundStickerSupported) {
       if (audio && !this.soundStickerSupported) {
         this.logger.warn('Sound sticker protobuf patch unavailable; sending a regular sticker instead.');
       }
-      await socket.sendMessage(jid, { sticker });
+      await socket.sendMessage(jid, { sticker: stickerWithMetadata });
       return { soundAttached: false, fallback: Boolean(audio) };
     }
 
@@ -252,7 +276,7 @@ export class StickerService {
       }
       const uploadOptions = { upload: socket.waUploadToServer, logger: this.logger };
       const [stickerMedia, audioMedia] = await Promise.all([
-        prepareWAMessageMedia({ sticker }, uploadOptions),
+        prepareWAMessageMedia({ sticker: stickerWithMetadata }, uploadOptions),
         prepareWAMessageMedia({
           audio,
           mimetype: 'audio/ogg; codecs=opus',
@@ -309,7 +333,7 @@ export class StickerService {
         'Sound sticker upload or relay failed; attempting a regular sticker fallback.'
       );
       try {
-        await socket.sendMessage(jid, { sticker });
+        await socket.sendMessage(jid, { sticker: stickerWithMetadata });
         this.logger.warn({ jid }, 'Regular sticker fallback sent without audio.');
         return { soundAttached: false, fallback: true };
       } catch (fallbackError) {

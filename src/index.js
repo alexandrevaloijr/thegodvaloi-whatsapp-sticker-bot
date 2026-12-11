@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createUserService } from './services/userService.js';
 import { MediaService } from './services/mediaService.js';
 import { StickerService } from './services/stickerService.js';
+import { PaymentService } from './services/paymentService.js';
 import { createMessageHandler } from './handlers/messageHandler.js';
 import { createDashboardServer } from './web/server.js';
 
@@ -14,7 +15,6 @@ const rootDirectory = fileURLToPath(new URL('../', import.meta.url));
 const authDirectory = path.join(rootDirectory, 'auth_info');
 const databasePath = path.join(rootDirectory, 'data', 'database.json');
 const logger = expressPino({ level: process.env.LOG_LEVEL || 'info' });
-const userService = createUserService({ databasePath });
 const mediaService = new MediaService({
   maxDurationSeconds: Number(process.env.MAX_DURATION_SECONDS || 10),
   logger
@@ -28,10 +28,45 @@ let reconnectTimer;
 let stopping = false;
 let reconnectAttempts = 0;
 const maxMediaSizeMb = Number(process.env.MAX_MEDIA_SIZE_MB || 50);
+const smsWebhookToken = process.env.SMS_WEBHOOK_TOKEN;
+const subscriptionPlanPriceMzn = process.env.SUBSCRIPTION_PLAN_PRICE_MZN === undefined
+  ? 5
+  : Number(process.env.SUBSCRIPTION_PLAN_PRICE_MZN);
+const subscriptionPaymentDetails = {
+  name: process.env.SUBSCRIPTION_PAYMENT_NAME?.trim(),
+  emolaNumber: process.env.SUBSCRIPTION_EMOLA_NUMBER?.trim(),
+  mpesaNumber: process.env.SUBSCRIPTION_MPESA_NUMBER?.trim()
+};
 
 if (!Number.isFinite(maxMediaSizeMb) || maxMediaSizeMb <= 0) {
   throw new RangeError('MAX_MEDIA_SIZE_MB must be a positive number.');
 }
+if (!Number.isFinite(subscriptionPlanPriceMzn) || subscriptionPlanPriceMzn <= 0) {
+  throw new RangeError('SUBSCRIPTION_PLAN_PRICE_MZN must be a positive number.');
+}
+if (!smsWebhookToken || smsWebhookToken === 'replace-with-a-long-random-token') {
+  throw new Error('Set a strong, private SMS_WEBHOOK_TOKEN before starting the payment webhook.');
+}
+if (Object.values(subscriptionPaymentDetails).some((value) => !value || value.startsWith('replace-with-'))) {
+  throw new Error('Set the subscription recipient name and e-Mola/M-Pesa numbers in .env.');
+}
+
+const userService = createUserService({
+  databasePath,
+  subscriptionPlanPriceMzn
+});
+
+const paymentService = new PaymentService({
+  userService,
+  minimumPlanAmount: subscriptionPlanPriceMzn,
+  logger,
+  async notifyChat(chatJid, text) {
+    if (!socket || connectionStatus !== 'Conectado') {
+      throw new Error('WhatsApp is not connected; payment confirmation was not sent.');
+    }
+    await socket.sendMessage(chatJid, { text: signedWhatsAppText(text) });
+  }
+});
 
 function signedWhatsAppText(text) {
   return `${text}\n\n— *TheGodValoi*`;
@@ -67,6 +102,8 @@ async function connectWhatsApp() {
     userService,
     mediaService,
     stickerService,
+    paymentService,
+    subscriptionPaymentDetails,
     maxMediaSizeBytes: maxMediaSizeMb * 1024 * 1024
   });
   messageHandler = currentHandler;
@@ -168,9 +205,13 @@ async function main() {
     userService,
     getConnectionStatus: () => connectionStatus,
     notifyUser,
-    password: process.env.DASHBOARD_PASSWORD
+    password: process.env.DASHBOARD_PASSWORD,
+    paymentService,
+    smsWebhookToken,
+    subscriptionPlanPriceMzn,
+    logger
   });
-  server = app.listen(port, '127.0.0.1', () => {
+  server = app.listen(port, '0.0.0.0', () => {
     console.log(`Dashboard disponível em http://localhost:${port}`);
   });
   scheduleDailyReset();

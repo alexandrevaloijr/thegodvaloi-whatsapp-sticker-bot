@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TheGodValoi — Subscrições</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; color: #17212b; background: #f3f6f8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { background: #103c35; color: white; padding: 1.5rem max(1.25rem, calc((100% - 1180px)/2)); }
+    header h1 { margin: 0 0 .35rem; font-size: 1.45rem; }
+    header p { margin: 0; color: #d3e6e1; }
+    main { max-width: 1180px; margin: 1.5rem auto; padding: 0 1.25rem 3rem; }
+    .topline { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+    .topline h2 { margin: 0; font-size: 1.15rem; }
+    .toolbar { display: flex; align-items: center; gap: .5rem; }
+    .button-link, button { display: inline-block; border: 0; border-radius: 7px; padding: .55rem .75rem; background: #176d5e; color: white; text-decoration: none; cursor: pointer; font: inherit; font-size: .82rem; white-space: nowrap; }
+    .button-link.secondary { color: #174e43; background: #e5f1ee; }
+    button:hover, .button-link:hover { filter: brightness(.94); }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: .85rem; margin: 1rem 0 1.5rem; }
+    .card, .table-wrap { background: white; border: 1px solid #dfe7e9; border-radius: 12px; box-shadow: 0 2px 6px #19313b0a; }
+    .card { padding: 1rem; }
+    .card span { display: block; color: #5d6c73; font-size: .85rem; }
+    .card strong { display: block; margin-top: .35rem; font-size: 1.4rem; }
+    .section-heading { margin: 1.5rem 0 .65rem; font-size: 1.05rem; }
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; min-width: 900px; }
+    th, td { padding: .75rem; border-bottom: 1px solid #e8edef; text-align: left; vertical-align: top; font-size: .84rem; }
+    th { color: #516169; font-size: .75rem; text-transform: uppercase; letter-spacing: .035em; white-space: nowrap; }
+    tr:last-child td { border-bottom: 0; }
+    .status { display: inline-block; padding: .25rem .55rem; background: #e8f4ed; border-radius: 99px; white-space: nowrap; }
+    .status.warn { color: #805c0a; background: #fff3d4; }
+    .status.bad { color: #9c2c2c; background: #fde9e8; }
+    #notice { min-height: 1.4rem; margin: .75rem 0; color: #174e43; }
+    #notice.error { color: #a52e2e; }
+    .empty { padding: 1.5rem; color: #617078; text-align: center; }
+    @media (max-width: 600px) { header { padding: 1.25rem; } main { padding-inline: .75rem; } .topline { align-items: flex-start; flex-direction: column; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Gestão de subscrições</h1>
+    <p>Subscrição semanal de <span id="plan-price">—</span> MZN · validade de 7 dias</p>
+  </header>
+  <main>
+    <div class="topline">
+      <h2>Resumo e pagamentos</h2>
+      <div class="toolbar">
+        <a class="button-link secondary" href="/">Painel geral</a>
+        <button id="refresh">Atualizar</button>
+      </div>
+    </div>
+    <div id="notice" role="status"></div>
+    <section class="cards" aria-label="Resumo das subscrições">
+      <div class="card"><span>Ativas</span><strong id="active">0</strong></div>
+      <div class="card"><span>Expiradas</span><strong id="expired">0</strong></div>
+      <div class="card"><span>Pagamentos disponíveis</span><strong id="available">0</strong></div>
+      <div class="card"><span>Resgates em verificação</span><strong id="pending">0</strong></div>
+      <div class="card"><span>Saldo para renovações</span><strong id="balance">0 MZN</strong></div>
+    </section>
+
+    <h2 class="section-heading">Subscrições</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Número</th><th>Nome</th><th>Estado</th><th>Saldo renovação</th><th>Válida até</th></tr></thead>
+        <tbody id="subscriptions"></tbody>
+      </table>
+      <div class="empty" id="subscriptions-empty" hidden>Nenhuma subscrição registada.</div>
+    </div>
+
+    <h2 class="section-heading">Pagamentos recebidos</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Serviço</th><th>ID da transação</th><th>Valor recebido</th><th>Crédito</th><th>Saldo após resgate</th><th>Pagador</th><th>Data do SMS</th><th>Estado</th><th>Resgatado por</th></tr></thead>
+        <tbody id="payments"></tbody>
+      </table>
+      <div class="empty" id="payments-empty" hidden>Nenhum pagamento recebido.</div>
+    </div>
+
+    <h2 class="section-heading">Comprovativos em verificação</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>ID da transação</th><th>Utilizador</th><th>Conversa</th><th>Recebido em</th></tr></thead>
+        <tbody id="claims"></tbody>
+      </table>
+      <div class="empty" id="claims-empty" hidden>Nenhum comprovativo pendente.</div>
+    </div>
+  </main>
+  <script>
+    const notice = document.querySelector('#notice');
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+    const formatDate = (value) => value ? escapeHtml(new Date(value).toLocaleString('pt-MZ')) : '—';
+    const formatMzn = (value) => `${escapeHtml(new Intl.NumberFormat('pt-MZ', { maximumFractionDigits: 2 }).format(Number(value) || 0))} MZN`;
+    async function api(url) {
+      const response = await fetch(url);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || `Falha HTTP ${response.status}`);
+      return result;
+    }
+    function renderRows(id, emptyId, rows, renderRow) {
+      document.querySelector(`#${id}`).innerHTML = rows.map(renderRow).join('');
+      document.querySelector(`#${emptyId}`).hidden = rows.length > 0;
+    }
+    async function load() {
+      try {
+        const data = await api('/api/subscriptions');
+        document.querySelector('#plan-price').textContent = data.planPriceMzn;
+        document.querySelector('#active').textContent = data.metrics.active;
+        document.querySelector('#expired').textContent = data.metrics.expired;
+        document.querySelector('#available').textContent = data.metrics.availablePayments;
+        document.querySelector('#pending').textContent = data.metrics.pendingClaims;
+        document.querySelector('#balance').textContent = formatMzn(data.metrics.availableBalanceMzn);
+        renderRows('subscriptions', 'subscriptions-empty', data.subscriptions, (subscription) => {
+          const status = subscription.active ? 'Ativa' : subscription.subscriptionExpiresAt ? 'Expirada' : 'Saldo disponível';
+          const statusClass = subscription.active ? '' : subscription.subscriptionExpiresAt ? 'bad' : 'warn';
+          return `<tr><td>${escapeHtml(subscription.phone)}</td><td>${escapeHtml(subscription.pushName || '—')}</td><td><span class="status ${statusClass}">${status}</span></td><td>${formatMzn(subscription.subscriptionBalanceMzn)}</td><td>${formatDate(subscription.subscriptionExpiresAt)}</td></tr>`;
+        });
+        renderRows('payments', 'payments-empty', data.payments, (payment) => {
+          const status = payment.status === 'redeemed' ? 'Resgatado' : 'Disponível';
+          const credited = payment.creditedAmountMzn === undefined ? '—' : formatMzn(payment.creditedAmountMzn);
+          const balanceAfter = payment.balanceAfterMzn === undefined ? '—' : formatMzn(payment.balanceAfterMzn);
+          return `<tr><td>${escapeHtml(payment.provider)}</td><td>${escapeHtml(payment.transactionId)}</td><td>${formatMzn(payment.amount)}</td><td>${credited}</td><td>${balanceAfter}</td><td>${escapeHtml(payment.senderName)}<br>${escapeHtml(payment.senderPhone)}</td><td>${escapeHtml(payment.timestamp)}</td><td><span class="status ${payment.status === 'redeemed' ? '' : 'warn'}">${status}</span></td><td>${escapeHtml(payment.redeemedBy || '—')}</td></tr>`;
+        });
+        renderRows('claims', 'claims-empty', data.pendingClaims, (claim) => (
+          `<tr><td>${escapeHtml(claim.transactionId)}</td><td>${escapeHtml(claim.userJid)}</td><td>${escapeHtml(claim.chatJid)}</td><td>${formatDate(claim.createdAt)}</td></tr>`
+        ));
+        notice.textContent = '';
+        notice.classList.remove('error');
+      } catch (error) {
+        notice.textContent = error.message;
+        notice.classList.add('error');
+      }
+    }
+    document.querySelector('#refresh').addEventListener('click', load);
+    load();
+    setInterval(load, 15000);
+  </script>
+</body>
+</html>

@@ -1,4 +1,5 @@
 import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DAILY_CREATION_LIMIT, MAX_DAILY_CREATION_LIMIT } from '../services/userService.js';
@@ -23,16 +24,81 @@ function basicAuth(password) {
 function userStatus(user, today) {
   if (user.blocked) return 'Bloqueado';
   if (user.suspendedUntil && new Date(user.suspendedUntil) > new Date()) return 'Suspenso';
+  if (user.subscriptionExpiresAt && new Date(user.subscriptionExpiresAt) > new Date()) return 'Assinante';
   const creationsToday = user.lastResetDate === today ? user.dailyCount : 0;
   if (creationsToday >= (user.dailyLimit ?? DAILY_CREATION_LIMIT)) return 'Limite Atingido';
   return 'Ativo';
 }
 
-export function createDashboardServer({ userService, getConnectionStatus, notifyUser, password }) {
+function isLoopbackAddress(address) {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+function matchesWebhookToken(supplied, expected) {
+  if (typeof supplied !== 'string' || typeof expected !== 'string') return false;
+  const suppliedBuffer = Buffer.from(supplied);
+  const expectedBuffer = Buffer.from(expected);
+  return suppliedBuffer.length === expectedBuffer.length && timingSafeEqual(suppliedBuffer, expectedBuffer);
+}
+
+export function createDashboardServer({
+  userService,
+  getConnectionStatus,
+  notifyUser,
+  password,
+  paymentService,
+  smsWebhookToken,
+  subscriptionPlanPriceMzn = 5,
+  logger = console
+}) {
   if (!password || password === 'replace-with-a-long-random-password') {
     throw new Error('Set a private DASHBOARD_PASSWORD in .env before starting the dashboard.');
   }
   const app = express();
+  app.use((req, res, next) => {
+    if (req.path === '/webhook/sms' && req.method === 'POST') {
+      logger.info({ remoteAddress: req.socket.remoteAddress }, 'SMS webhook request received.');
+      return next();
+    }
+    if (isLoopbackAddress(req.socket.remoteAddress)) return next();
+    return res.sendStatus(404);
+  });
+
+  app.post(
+    '/webhook/sms',
+    (req, res, next) => {
+      if (!smsWebhookToken || !paymentService) {
+        logger.error({ remoteAddress: req.socket.remoteAddress }, 'SMS webhook rejected: not configured.');
+        return res.status(503).json({ error: 'Webhook SMS não configurado.' });
+      }
+      if (!matchesWebhookToken(req.get('x-webhook-token'), smsWebhookToken)) {
+        logger.warn({ remoteAddress: req.socket.remoteAddress }, 'SMS webhook rejected: invalid token.');
+        return res.status(401).json({ error: 'Token do webhook inválido.' });
+      }
+      return next();
+    },
+    express.json({ limit: '16kb' }),
+    async (req, res, next) => {
+      const sender = req.body?.sender;
+      const message = req.body?.message;
+      if (typeof sender !== 'string' || !sender.trim() || typeof message !== 'string' || !message.trim()) {
+        logger.warn({ remoteAddress: req.socket.remoteAddress }, 'SMS webhook rejected: sender or message is missing.');
+        return res.status(400).json({ error: 'Os campos sender e message são obrigatórios.' });
+      }
+      try {
+        const result = await paymentService.receiveSms({
+          sender: sender.trim(),
+          message,
+          receivedAt: typeof req.body.receivedAt === 'string' ? req.body.receivedAt : null
+        });
+        logger.info({ status: result.status }, 'SMS webhook request processed.');
+        return res.json({ ok: true, status: result.status });
+      } catch (error) {
+        return next(error);
+      }
+    }
+  );
+
   app.use(express.json({ limit: '16kb' }));
   app.use(basicAuth(password));
   app.use(express.static(publicDirectory));
@@ -55,6 +121,39 @@ export function createDashboardServer({ userService, getConnectionStatus, notify
         blocked: rows.filter((user) => user.status === 'Bloqueado').length
       },
       users: rows
+    });
+  });
+
+  app.get('/api/subscriptions', (_req, res) => {
+    const subscriptions = userService.getSubscriptions();
+    const payments = userService.getPayments().map((payment) => ({
+      provider: payment.provider,
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      senderPhone: payment.senderPhone,
+      senderName: payment.senderName,
+      note: payment.note,
+      timestamp: payment.timestamp,
+      status: payment.status,
+      redeemedBy: payment.redeemedBy,
+      redeemedAt: payment.redeemedAt,
+      webhookReceivedAt: payment.webhookReceivedAt,
+      creditedAmountMzn: payment.creditedAmountMzn,
+      balanceAfterMzn: payment.balanceAfterMzn
+    }));
+    const pendingClaims = userService.getPendingClaims();
+    res.json({
+      planPriceMzn: subscriptionPlanPriceMzn,
+      metrics: {
+        active: subscriptions.filter((subscription) => subscription.active).length,
+        expired: subscriptions.filter((subscription) => subscription.subscriptionExpiresAt && !subscription.active).length,
+        availableBalanceMzn: subscriptions.reduce((total, subscription) => total + subscription.subscriptionBalanceMzn, 0),
+        availablePayments: payments.filter((payment) => payment.status === 'available').length,
+        pendingClaims: pendingClaims.length
+      },
+      subscriptions,
+      payments,
+      pendingClaims
     });
   });
 
@@ -114,6 +213,8 @@ export function createDashboardServer({ userService, getConnectionStatus, notify
   });
 
   app.use((error, _req, res, _next) => {
+    if (error.type === 'entity.parse.failed') return res.status(400).json({ error: 'Corpo JSON inválido.' });
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Corpo do webhook demasiado grande.' });
     if (error.message.startsWith('Unknown user:')) return res.status(404).json({ error: 'Usuário não encontrado.' });
     console.error('Dashboard API error:', error);
     return res.status(500).json({ error: 'A operação falhou. Consulte os logs do servidor.' });

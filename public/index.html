@@ -20,7 +20,7 @@
     .card span { display: block; color: #5d6c73; font-size: .85rem; }
     .card strong { display: block; margin-top: .35rem; font-size: 1.45rem; }
     .table-wrap { overflow-x: auto; }
-    table { border-collapse: collapse; width: 100%; min-width: 900px; }
+    table { border-collapse: collapse; width: 100%; min-width: 1040px; }
     th, td { padding: .8rem .75rem; border-bottom: 1px solid #e8edef; text-align: left; vertical-align: middle; font-size: .88rem; }
     th { color: #516169; font-size: .78rem; text-transform: uppercase; letter-spacing: .035em; }
     tr:last-child td { border-bottom: 0; }
@@ -31,8 +31,17 @@
     button:hover { filter: brightness(.94); }
     button.secondary { color: #174e43; background: #e5f1ee; }
     button.danger { background: #b83434; }
-    input { width: 64px; padding: .45rem; border: 1px solid #cbd6d9; border-radius: 6px; }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+    .button-link { display: inline-block; padding: .5rem .7rem; border-radius: 7px; color: #174e43; background: #e5f1ee; text-decoration: none; font-size: .8rem; white-space: nowrap; }
+    .button-link:hover { filter: brightness(.94); }
+    input { width: 76px; padding: .45rem; border: 1px solid #cbd6d9; border-radius: 6px; font: inherit; }
+    .controls-cell { min-width: 460px; }
+    .user-controls { display: grid; grid-template-columns: repeat(2, minmax(205px, 1fr)); gap: .55rem; min-width: 430px; }
+    .control-card { display: grid; align-content: start; gap: .45rem; padding: .65rem; border: 1px solid #e1e9eb; border-radius: 8px; background: #fbfcfd; }
+    .control-card h3 { margin: 0; font-size: .82rem; }
+    .control-card p { margin: 0; color: #5d6c73; font-size: .74rem; line-height: 1.4; }
+    .control-row { display: flex; flex-wrap: wrap; align-items: end; gap: .4rem; }
+    .control-field { display: grid; gap: .25rem; color: #46565e; font-size: .72rem; }
+    .control-card--block { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
     .toolbar { display: flex; align-items: center; gap: .5rem; }
     #notice { min-height: 1.4rem; margin: .75rem 0; color: #174e43; }
     #notice.error { color: #a52e2e; }
@@ -49,6 +58,7 @@
     <div class="topline">
       <h2>Visão geral</h2>
       <div class="toolbar">
+        <a class="button-link" href="/subscriptions.html">Subscrições</a>
         <button class="secondary" id="refresh">Atualizar</button>
         <button class="danger" id="reset-all">Resetar Base JSON</button>
       </div>
@@ -102,13 +112,37 @@
           <td>${user.dailyCount}/${user.dailyLimit}</td><td>${user.totalCreated}</td>
           <td>${escapeHtml(new Date(user.lastSeen).toLocaleString('pt-BR'))}</td>
           <td><span class="status ${statusClass(user.status)}">${escapeHtml(user.status)}</span></td>
-          <td><div class="actions">
-            <button class="secondary" data-action="reset" data-jid="${escapeHtml(user.jid)}">Resetar limite</button>
-            <input type="number" data-suspend-hours min="1" max="8760" value="1" aria-label="Horas de suspensão">
-            <button class="secondary" data-action="suspend" data-jid="${escapeHtml(user.jid)}">Suspender (h)</button>
-            <input type="number" data-limit-increase min="1" max="${Math.max(1, 100 - user.dailyLimit)}" value="1" aria-label="Criações extras por dia" ${user.dailyLimit >= 100 ? 'disabled' : ''}>
-            <button class="secondary" data-action="increase-limit" data-jid="${escapeHtml(user.jid)}" ${user.dailyLimit >= 100 ? 'disabled' : ''}>Aumentar limite (+)</button>
-            <button class="${user.blocked ? 'secondary' : 'danger'}" data-action="block" data-blocked="${!user.blocked}" data-jid="${escapeHtml(user.jid)}">${user.blocked ? 'Desbloquear' : 'Bloquear'}</button>
+          <td class="controls-cell"><div class="user-controls">
+            <section class="control-card" aria-label="Gerenciar limite diário">
+              <h3>Limite diário</h3>
+              <p>Resetar libera novas criações hoje. O acréscimo aumenta a cota diária também nos próximos dias.</p>
+              <div class="control-row">
+                <button class="secondary" data-action="reset" data-jid="${escapeHtml(user.jid)}">Zerar criações de hoje</button>
+              </div>
+              <div class="control-row">
+                <label class="control-field">Criações extras por dia
+                  <input type="number" data-limit-increase min="1" max="${Math.max(1, 100 - user.dailyLimit)}" value="1" aria-label="Quantidade de criações extras por dia" ${user.dailyLimit >= 100 ? 'disabled' : ''}>
+                </label>
+                <button class="secondary" data-action="increase-limit" data-jid="${escapeHtml(user.jid)}" ${user.dailyLimit >= 100 ? 'disabled' : ''}>Adicionar ao limite</button>
+              </div>
+            </section>
+            <section class="control-card" aria-label="Suspender usuário">
+              <h3>Suspensão temporária</h3>
+              <p>Impede o usuário de enviar pedidos durante o período informado.</p>
+              <div class="control-row">
+                <label class="control-field">Duração da suspensão (horas)
+                  <input type="number" data-suspend-hours min="1" max="8760" value="1" aria-label="Duração da suspensão em horas">
+                </label>
+                <button class="secondary" data-action="suspend" data-jid="${escapeHtml(user.jid)}">Suspender usuário</button>
+              </div>
+            </section>
+            <section class="control-card control-card--block" aria-label="Bloquear usuário">
+              <div>
+                <h3>Acesso à conta</h3>
+                <p>O bloqueio impede novas criações até que a conta seja desbloqueada.</p>
+              </div>
+              <button class="${user.blocked ? 'secondary' : 'danger'}" data-action="block" data-blocked="${!user.blocked}" data-jid="${escapeHtml(user.jid)}">${user.blocked ? 'Desbloquear usuário' : 'Bloquear usuário'}</button>
+            </section>
           </div></td>
         </tr>`).join('');
       } catch (error) { showNotice(error.message, true); }
@@ -120,11 +154,11 @@
         const jid = encodeURIComponent(button.dataset.jid);
         if (button.dataset.action === 'reset') await api(`/api/users/${jid}/reset-limit`, { method: 'POST', body: '{}' });
         if (button.dataset.action === 'suspend') {
-          const hours = Number(button.parentElement.querySelector('[data-suspend-hours]').value);
+          const hours = Number(button.closest('.control-card').querySelector('[data-suspend-hours]').value);
           await api(`/api/users/${jid}/suspend`, { method: 'POST', body: JSON.stringify({ hours }) });
         }
         if (button.dataset.action === 'increase-limit') {
-          const amount = Number(button.parentElement.querySelector('[data-limit-increase]').value);
+          const amount = Number(button.closest('.control-card').querySelector('[data-limit-increase]').value);
           await api(`/api/users/${jid}/increase-limit`, { method: 'POST', body: JSON.stringify({ amount }) });
         }
         if (button.dataset.action === 'block') {

@@ -85,6 +85,23 @@ test('stores a user-specific sticker aspect ratio', () => {
   assert.throws(() => users.setAspectRatio(jid, '2:1'), /Unsupported sticker aspect ratio/);
 });
 
+test('tracks subscription promotion once per local calendar day and detects active subscriptions', () => {
+  const jid = '15556667777@s.whatsapp.net';
+  users.registerUser({ jid, phone: '15556667777' });
+  assert.equal(users.hasActiveSubscription(jid), false);
+  assert.equal(users.markSubscriptionPromoSent(jid), true);
+  assert.equal(users.markSubscriptionPromoSent(jid), false);
+  assert.equal(users.getUser(jid).lastSubscriptionPromoDate, '2026-01-11');
+
+  users.storePayment({ provider: 'mpesa', transactionId: 'DLA765432AB', amount: 5 });
+  assert.equal(users.redeemPayment('DLA765432AB', jid, 5).status, 'redeemed');
+  assert.equal(users.hasActiveSubscription(jid), true);
+
+  currentDate = new Date('2026-01-12T12:00:00');
+  assert.equal(users.markSubscriptionPromoSent(jid), true);
+  assert.equal(users.getUser(jid).lastSubscriptionPromoDate, '2026-01-12');
+});
+
 test('resets the complete JSON database', () => {
   users.resetAll();
   assert.deepEqual(users.getUsers(), {});
